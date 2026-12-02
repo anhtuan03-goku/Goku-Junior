@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "demo:js-core": "node examples/javascript-core/main.js",
+    "test:js-core": "node --test tests/javascript-core.test.js tests/api.test.js"
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.13.0",

@@ -139,6 +139,203 @@ Tài liệu thực hành và hoàn thành các bài tập thuộc Chương **DEV
 ---
 ---
 
+# Chương: DEV-FE-003 · JavaScript Core (ES6+)
+
+Nội dung thực hành JavaScript nền tảng: xử lý bất đồng bộ, event loop, closure và tổ chức code bằng ES Modules.
+
+### 🛠️ Chạy Bộ Ví Dụ Của Chương
+
+Dùng Node.js 22+ tại thư mục gốc dự án:
+
+```bash
+# Chạy API giả lập, so sánh tuần tự/song song, event loop và closure (không cần mạng)
+npm run demo:js-core
+
+# Kiểm tra các ví dụ và hành vi API sau refactor (mock fetch, không gọi mạng thật)
+npm run test:js-core
+```
+
+File đầu vào: [examples/javascript-core/main.js](examples/javascript-core/main.js). Các ví dụ in dữ liệu và trạng thái loading/error ra terminal.
+
+---
+
+## 📌 Bài Tập 1: Gọi API Giả Lập Bằng `async/await` + `try/catch`
+
+- Tạo hàm API giả lập trả về `Promise`, dùng `setTimeout` để mô phỏng độ trễ và hỗ trợ cả trường hợp thành công lẫn thất bại.
+- Gọi API bằng `async/await`, xử lý lỗi bằng `try/catch` và kết thúc trạng thái loading trong `finally`.
+- **Kết quả cần đạt**: Hiển thị dữ liệu khi thành công, thông báo lỗi khi thất bại và luôn kết thúc trạng thái loading.
+
+### 📋 Dẫn Chứng Trong Dự Án
+
+- **API thật đang dùng**: [fetchPosts trong posts.js](src/services/posts.js) gọi JSONPlaceholder bằng `async/await`, kiểm tra HTTP qua [http.js](src/services/http.js), log và ném lại lỗi bằng `try/catch`. [useBlogQueries.ts](src/hooks/useBlogQueries.ts) dùng các hàm này cho màn hình PulseBlog.
+- **API giả lập để chủ động thử lỗi**: [createMockApi trong mockApi.js](examples/javascript-core/mockApi.js) trả về `Promise` có độ trễ, cho phép chọn tài nguyên bị lỗi bằng `failResource`.
+- **Luồng loading/data/error**: [loadDashboard trong dashboard.js](examples/javascript-core/dashboard.js) dùng `try/catch/finally`; `finally` luôn đặt `loading = false` sau khi xử lý request.
+
+```javascript
+import { createMockApi } from './examples/javascript-core/mockApi.js';
+import { loadDashboard } from './examples/javascript-core/dashboard.js';
+
+await loadDashboard(createMockApi());
+// loading: true -> loading: false, data: { posts, users }, error: null
+
+await loadDashboard(createMockApi({ failResource: 'posts' }));
+// loading: true -> loading: false, data: null, error: 'Mock API: failed to fetch posts'
+```
+
+Đoạn trên minh họa cách ghép module tại thư mục gốc; lệnh `npm run demo:js-core` đã thực hiện cả hai trường hợp.
+
+---
+
+## 📌 Bài Tập 2: Đoán Thứ Tự Log Để Hiểu Event Loop
+
+- Viết đoạn code kết hợp `console.log`, `setTimeout`, `Promise.then` và `async/await`.
+- Dự đoán thứ tự log trước khi chạy, sau đó đối chiếu kết quả trong trình duyệt.
+- **Kết quả cần đạt**: Giải thích được code đồng bộ chạy trước; tại microtask checkpoint, các microtask được xử lý hết trước khi chuyển sang task tiếp theo như callback của timer. Phần tiếp tục sau `await` được thực thi qua microtask.
+
+### 📋 Dẫn Chứng & Đáp Án
+
+Xem [runEventLoop trong eventLoop.js](examples/javascript-core/eventLoop.js): timer được đăng ký trước `Promise.then`, nhưng vẫn log cuối cùng. Thứ tự khi chạy demo:
+
+```text
+1. sync start
+2. async before await
+3. sync end
+4. promise.then
+5. async after await
+6. timer
+```
+
+Phần trước `await` chạy ngay khi gọi hàm `async`. Callback `.then` được xếp trước phần tiếp tục sau `await` nên log số 4 xuất hiện trước số 5; cả hai chạy trước callback timer. Test tại [javascript-core.test.js](tests/javascript-core.test.js) kiểm tra toàn bộ thứ tự này.
+
+Để thử trong trình duyệt, chạy `npm run dev`, mở trang Vite rồi nhập vào DevTools Console:
+
+```javascript
+const { runEventLoop } = await import('/Goku-Junior/examples/javascript-core/eventLoop.js');
+await runEventLoop();
+```
+
+Đường dẫn trên dùng `base: '/Goku-Junior/'` hiện có trong [vite.config.js](vite.config.js).
+
+---
+
+## 📌 Bài Tập 3: Tách Code Thành Module `import/export`
+
+- Tách dữ liệu, hàm gọi API và hàm xử lý dữ liệu thành các module có trách nhiệm rõ ràng.
+- Thực hành named export, default export và cú pháp `import` tương ứng.
+- **Kết quả cần đạt**: Ghép các module từ file đầu vào, tái sử dụng hàm và tránh phụ thuộc vòng giữa các module.
+
+### 📋 Dẫn Chứng Trong Dự Án
+
+| Module | Trách nhiệm | Cú pháp minh họa |
+| :--- | :--- | :--- |
+| [data.js](examples/javascript-core/data.js) | Dữ liệu bài viết và tác giả giả lập | `export default { posts, users }` |
+| [mockApi.js](examples/javascript-core/mockApi.js) | Mô phỏng API có độ trễ và lỗi | `import data from './data.js'`, `export function createMockApi(...)` |
+| [dashboard.js](examples/javascript-core/dashboard.js) | Tải dữ liệu tuần tự/song song và quản lý loading/error | Named exports: `fetchSequential`, `fetchParallel`, `loadDashboard` |
+| [eventLoop.js](examples/javascript-core/eventLoop.js) | Bài đoán log | `export function runEventLoop(...)` |
+| [closure.js](examples/javascript-core/closure.js) | Counter và so sánh `var`/`let` | Named exports: `createCounter`, `compareLoopBindings` |
+| [main.js](examples/javascript-core/main.js) | Import các hàm và chạy demo | `import { createMockApi } from './mockApi.js'` |
+
+Luồng phụ thuộc: `main.js` import các module chức năng; `mockApi.js` import `data.js`. Các module chức năng không import ngược `main.js`.
+
+---
+
+## 📌 Bài Tập 4: Fetch Tuần Tự So Với Song Song (`Promise.all`)
+
+- Viết hai cách tải cùng một tập dữ liệu: gọi từng request bằng `await` và khởi chạy các request độc lập rồi chờ bằng `Promise.all`.
+- Đo thời gian bằng `console.time` / `console.timeEnd` và so sánh kết quả.
+- **Kết quả cần đạt**: Dùng tuần tự khi request sau phụ thuộc dữ liệu của request trước; dùng song song khi các request độc lập. Giải thích được `Promise.all` giữ thứ tự kết quả theo đầu vào và reject khi một Promise reject, nhưng không tự hủy các request còn lại.
+
+### 📋 Dẫn Chứng Trong Dự Án
+
+- **Code ứng dụng đã có**: `loadApiData` tại [store/slices/postSlice.ts](src/store/slices/postSlice.ts) gọi `Promise.all([fetchPosts(), fetchUsers()])`. Bản Redux tại [store/redux/postSlice.ts](src/store/redux/postSlice.ts) cũng tải hai nguồn dữ liệu song song. Giao diện hiện tại sử dụng các query riêng trong [useBlogQueries.ts](src/hooks/useBlogQueries.ts).
+- **Bài so sánh có thể chạy lại**: [dashboard.js](examples/javascript-core/dashboard.js) cung cấp hai hàm dùng cùng API giả lập:
+
+```javascript
+// Tuần tự: chỉ bắt đầu request users khi posts đã hoàn thành.
+const posts = await api.fetchPosts();
+const users = await api.fetchUsers();
+
+// Song song: khởi chạy cả hai request trước khi await kết quả tổng hợp.
+const [parallelPosts, parallelUsers] = await Promise.all([
+  api.fetchPosts(),
+  api.fetchUsers(),
+]);
+```
+
+[main.js](examples/javascript-core/main.js) đo bằng `console.time` / `console.timeEnd`. Với độ trễ giả lập 150 ms/request, lần chạy kiểm chứng cho kết quả khoảng **312 ms tuần tự** và **151 ms song song**. Số đo thực tế có thể thay đổi theo máy và lịch chạy timer.
+
+[javascript-core.test.js](tests/javascript-core.test.js) kiểm tra thứ tự khởi chạy bằng Promise điều khiển thủ công, trường hợp request users hoàn thành trước posts, và trường hợp một request lỗi nhưng request còn lại vẫn tiếp tục. Các test không phụ thuộc ngưỡng thời gian đo được.
+
+---
+
+## 📌 Bài Tập 5: Chuẩn Bị Q&A Event Loop & Closure
+
+- Event loop phối hợp call stack, task queue và microtask queue như thế nào?
+- Vì sao callback của `setTimeout(..., 0)` không chạy ngay lập tức?
+- `await` tạm dừng hàm `async` như thế nào và có chặn luồng JavaScript không?
+- Closure là gì? Vì sao hàm bên trong vẫn truy cập được biến của phạm vi bên ngoài sau khi hàm bên ngoài đã kết thúc?
+- Kết quả vòng lặp có callback timer khác nhau thế nào khi dùng `var` và `let`?
+- **Kết quả cần đạt**: Chuẩn bị câu trả lời kèm ví dụ ngắn, giải thích được thứ tự log và cách closure giữ quyền truy cập vào biến trong lexical scope.
+
+### 📋 Q&A Có Dẫn Chứng
+
+1. **Event loop phối hợp các hàng đợi thế nào?** Code đồng bộ chạy trên call stack. Khi stack trống tại microtask checkpoint, runtime xử lý hết microtask, kể cả microtask được thêm trong quá trình đó, trước task tiếp theo. Trong [eventLoop.js](examples/javascript-core/eventLoop.js), `.then` và phần sau `await` chạy trước callback timer.
+
+2. **Vì sao `setTimeout(..., 0)` không chạy ngay?** Thời gian 0 chỉ là độ trễ yêu cầu; callback phải chờ đến lượt xử lý task, sau code đồng bộ và các microtask đang chờ. Dẫn chứng: log `6. timer` xuất hiện cuối trong demo.
+
+3. **`await` có chặn luồng JavaScript không?** `await` tạm dừng phần còn lại của hàm `async`, cho phép code khác tiếp tục chạy. Dẫn chứng: `3. sync end` xuất hiện trước `5. async after await` dù Promise được await đã fulfilled.
+
+4. **Closure giữ được gì sau khi hàm bên ngoài kết thúc?** Hàm bên trong giữ quyền truy cập vào các binding thuộc lexical scope nơi nó được tạo. [createCounter trong closure.js](examples/javascript-core/closure.js) trả về hàm tăng biến `count`; mỗi lần gọi `createCounter()` tạo một biến riêng:
+
+   ```javascript
+   const first = createCounter();
+   const second = createCounter();
+   console.log(first(), first(), second()); // 1, 2, 1
+   ```
+
+5. **`var` và `let` khác nhau thế nào với callback trong vòng lặp?** `var` dùng chung binding của biến vòng lặp, còn `let` tạo binding riêng cho mỗi lượt. Hàm `compareLoopBindings` tại [closure.js](examples/javascript-core/closure.js) lên lịch callback bằng timer và trả về `{ varValues: [3, 3, 3], letValues: [0, 1, 2] }`.
+
+6. **Closure được dùng ở đâu trong PulseBlog?** Callback timer của [useDebounce.js](src/hooks/useDebounce.js) truy cập `value` thuộc lần chạy effect đã tạo ra nó. Hàm cleanup cũng đóng trên `handler` của lần chạy đó để hủy đúng timer khi giá trị hoặc delay thay đổi.
+
+---
+
+## 📌 Bài Tập 6: Refactor Một File Thành Nhiều Module
+
+- Chọn một file đang chứa cả dữ liệu, logic gọi API và logic xử lý hoặc hiển thị.
+- Refactor thành các module riêng, chẳng hạn `data.js`, `api.js`, `utils.js` và `main.js`; kết nối bằng `import/export`.
+- **Kết quả cần đạt**: Giữ nguyên hành vi trước và sau refactor, loại bỏ code trùng lặp và mô tả được trách nhiệm của từng module.
+
+### 📋 Refactor Thực Tế Trong Dự Án
+
+**Trước refactor**: `src/services/api.js` chứa URL gốc, logic gọi HTTP/kiểm tra status và cả 7 hàm xử lý bài viết, tác giả, bình luận.
+
+**Sau refactor**:
+
+| Module | Trách nhiệm |
+| :--- | :--- |
+| [http.js](src/services/http.js) | URL gốc, gọi `fetch`, kiểm tra `response.ok` và tạo lỗi HTTP dùng chung |
+| [posts.js](src/services/posts.js) | Danh sách, phân trang, tạo/sửa/xóa bài viết |
+| [users.js](src/services/users.js) | Tải tác giả, trả `[]` khi lỗi theo hành vi cũ |
+| [comments.js](src/services/comments.js) | Tải bình luận theo bài viết, trả `[]` khi lỗi theo hành vi cũ |
+| [api.js](src/services/api.js) | Re-export 7 hàm để các hook/store tiếp tục dùng đường dẫn import hiện tại |
+
+Ví dụ trong module bài viết và file API đầu vào:
+
+```javascript
+// src/services/posts.js
+import { request } from './http.js';
+
+// src/services/api.js
+export { fetchPostsPaged, fetchPosts, createPostApi, updatePostApi, deletePostApi } from './posts.js';
+export { fetchUsers } from './users.js';
+export { fetchPostComments } from './comments.js';
+```
+
+**Kiểm chứng**: [api.test.js](tests/api.test.js) kiểm tra đủ 7 export, URL/method/body request, phân trang và header tổng số bài viết, phản hồi DELETE không có body, lỗi HTTP, lỗi mạng và lỗi parse JSON. Cả bộ test của chương có **11 test**, chạy bằng `npm run test:js-core`; `npm run lint` và `npm run build` cũng đã chạy thành công.
+
+---
+---
+
 # Chương: DEV-FE-004 · React Fundamentals
 
 Tài liệu thực hành và hoàn thành các bài tập thuộc Chương **DEV-FE-004 · React Fundamentals** trong dự án PulseBlog.
